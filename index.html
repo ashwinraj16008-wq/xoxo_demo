@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XOXO Game</title>
+<style>
+  :root {
+    --bg: #f4f5fb; --card: #ffffff; --text: #1f2340; --muted: #6b7090;
+    --cell: #eef0fa; --cell-hover: #e0e4f7; --x: #4f46e5; --o: #e11d74; --win: #22c55e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12131f; --card: #1c1e30; --text: #eceefb; --muted: #9a9fc4;
+      --cell: #26283f; --cell-hover: #30334f; --x: #818cf8; --o: #f472b6; --win: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 16px;
+  }
+  .game {
+    background: var(--card); border-radius: 20px; padding: 24px;
+    width: 100%; max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,.12); text-align: center;
+  }
+  h1 { margin: 0 0 4px; font-size: 1.8rem; letter-spacing: 2px; }
+  h1 .x { color: var(--x); } h1 .o { color: var(--o); }
+  .mode { display: flex; gap: 8px; justify-content: center; margin: 12px 0; }
+  .mode button {
+    flex: 1; padding: 8px; border: 2px solid var(--cell); background: transparent;
+    color: var(--text); border-radius: 10px; cursor: pointer; font-weight: 600;
+  }
+  .mode button.active { border-color: var(--x); background: var(--x); color: #fff; }
+  .scores { display: flex; justify-content: space-between; gap: 8px; margin: 12px 0; }
+  .score { flex: 1; background: var(--cell); border-radius: 12px; padding: 8px; font-size: .85rem; color: var(--muted); }
+  .score b { display: block; font-size: 1.4rem; color: var(--text); }
+  #status { height: 28px; margin: 8px 0 12px; font-weight: 600; }
+  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .cell {
+    aspect-ratio: 1; border: none; border-radius: 14px; background: var(--cell);
+    font-size: 3rem; font-weight: 800; cursor: pointer; transition: background .15s, transform .1s;
+  }
+  .cell:hover:not(:disabled) { background: var(--cell-hover); transform: scale(1.03); }
+  .cell:disabled { cursor: default; }
+  .cell.X { color: var(--x); } .cell.O { color: var(--o); }
+  .cell.win { background: var(--win); color: #fff; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  .actions button {
+    flex: 1; padding: 10px; border: none; border-radius: 10px; cursor: pointer;
+    font-weight: 600; background: var(--x); color: #fff;
+  }
+  .actions button.secondary { background: var(--cell); color: var(--text); }
+</style>
+</head>
+<body>
+<div class="game">
+  <h1><span class="x">X</span><span class="o">O</span><span class="x">X</span><span class="o">O</span></h1>
+
+  <div class="mode">
+    <button id="pvp" class="active">2 Players</button>
+    <button id="pvc">vs Computer</button>
+  </div>
+
+  <div class="scores">
+    <div class="score">Player X<b id="sx">0</b></div>
+    <div class="score">Draws<b id="sd">0</b></div>
+    <div class="score">Player O<b id="so">0</b></div>
+  </div>
+
+  <div id="status"></div>
+  <div class="board" id="board"></div>
+
+  <div class="actions">
+    <button id="newRound">New Round</button>
+    <button id="resetAll" class="secondary">Reset Scores</button>
+  </div>
+</div>
+
+<script>
+  const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const scores = { X: 0, O: 0, D: 0 };
+  let board, current, over, vsComputer = false;
+
+  // Build the 9 cells once
+  const cells = [];
+  for (let i = 0; i < 9; i++) {
+    const b = document.createElement('button');
+    b.className = 'cell';
+    b.setAttribute('aria-label', 'Cell ' + (i + 1));
+    b.addEventListener('click', () => play(i));
+    boardEl.appendChild(b);
+    cells.push(b);
+  }
+
+  function startRound() {
+    board = Array(9).fill('');
+    current = 'X';
+    over = false;
+    cells.forEach(c => { c.textContent = ''; c.className = 'cell'; c.disabled = false; });
+    setStatus();
+  }
+
+  function setStatus(msg) {
+    statusEl.textContent = msg || (vsComputer && current === 'O' ? 'Computer is thinking…' : `Player ${current}'s turn`);
+  }
+
+  function winnerLine(b) {
+    return LINES.find(([a, c, d]) => b[a] && b[a] === b[c] && b[a] === b[d]);
+  }
+
+  function play(i) {
+    if (over || board[i]) return;
+    if (vsComputer && current === 'O') return; // block clicks during computer turn
+    place(i);
+    if (!over && vsComputer) setTimeout(computerMove, 450);
+  }
+
+  function place(i) {
+    board[i] = current;
+    cells[i].textContent = current;
+    cells[i].classList.add(current);
+    cells[i].disabled = true;
+
+    const line = winnerLine(board);
+    if (line) {
+      over = true;
+      line.forEach(k => cells[k].classList.add('win'));
+      scores[current]++;
+      setStatus(`🎉 Player ${current} wins!`);
+    } else if (board.every(Boolean)) {
+      over = true;
+      scores.D++;
+      setStatus("It's a draw!");
+    } else {
+      current = current === 'X' ? 'O' : 'X';
+      setStatus();
+    }
+    updateScores();
+    if (over) cells.forEach(c => c.disabled = true);
+  }
+
+  // Simple AI: win > block > center > corner > any
+  function computerMove() {
+    if (over) return;
+    const empty = board.map((v, i) => v ? null : i).filter(v => v !== null);
+    const findMove = mark => empty.find(i => {
+      const t = board.slice(); t[i] = mark; return winnerLine(t);
+    });
+    let move = findMove('O');
+    if (move === undefined) move = findMove('X');
+    if (move === undefined && !board[4]) move = 4;
+    if (move === undefined) {
+      const corners = [0, 2, 6, 8].filter(i => !board[i]);
+      move = corners.length ? corners[Math.floor(Math.random() * corners.length)]
+                            : empty[Math.floor(Math.random() * empty.length)];
+    }
+    place(move);
+  }
+
+  function updateScores() {
+    document.getElementById('sx').textContent = scores.X;
+    document.getElementById('so').textContent = scores.O;
+    document.getElementById('sd').textContent = scores.D;
+  }
+
+  function setMode(computer) {
+    vsComputer = computer;
+    document.getElementById('pvp').classList.toggle('active', !computer);
+    document.getElementById('pvc').classList.toggle('active', computer);
+    scores.X = scores.O = scores.D = 0;
+    updateScores();
+    startRound();
+  }
+
+  document.getElementById('pvp').addEventListener('click', () => setMode(false));
+  document.getElementById('pvc').addEventListener('click', () => setMode(true));
+  document.getElementById('newRound').addEventListener('click', startRound);
+  document.getElementById('resetAll').addEventListener('click', () => {
+    scores.X = scores.O = scores.D = 0; updateScores(); startRound();
+  });
+
+  startRound();
+</script>
+</body>
+</html>
